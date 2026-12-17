@@ -51,7 +51,7 @@ function view(ctx) {
   const pending = T.members.filter((m) => m.status === 'pending');
   const others = T.members.filter((m) => m.status !== 'pending');
   const head = `<thead><tr><th scope="col">Person</th><th scope="col">Role</th>${T.sections.map(([, l]) => `<th scope="col" class="c">${esc(l)}</th>`).join('')}<th scope="col">Ad accounts</th><th scope="col"></th></tr></thead>`;
-  return `${pageHead('Team & access', 'Only people you approve can sign in. Choose what each person sees, section by section and account by account.', { picker: false })}
+  return `<div class="muted" style="font-size:13px">Only people you approve can sign in. Choose what each person sees, section by section and account by account.</div>
     ${pending.length ? `<div class="panel warnbox"><h2>${pending.length} waiting for approval</h2>
       <div class="muted" style="font-size:13px">They signed in with a company email. Pick a role (you can fine-tune the boxes), then Approve. Until then they see nothing.</div>
       <div class="tablebox"><table class="t team">${head}<tbody>${pending.map(row).join('')}</tbody></table></div></div>` : ''}

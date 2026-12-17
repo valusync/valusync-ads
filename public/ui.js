@@ -24,7 +24,7 @@ export async function api(path, opts = {}) {
 export function moneyIn(cur, v, digits) {
   if (v == null || !isFinite(v)) return '—';
   const d = digits ?? (Math.abs(v) >= 1000 ? 0 : 2);
-  try { return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : 'en-GB', { style: 'currency', currency: cur || 'USD', maximumFractionDigits: d, minimumFractionDigits: d }).format(v); }
+  try { return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : 'en-US', { style: 'currency', currency: cur || 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: d, minimumFractionDigits: d }).format(v); }
   catch { return Number(v).toFixed(d); }
 }
 
@@ -70,8 +70,9 @@ export function askText({ title, label, placeholder = '', ok = 'Save', min = 0 }
 
 // Header used by the non-dashboard pages: title, account picker, optional right side.
 export function pageHead(title, sub, { accounts, account, right = '', picker = true } = {}) {
-  return `<div class="phead"><div><h1>${esc(title)}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}</div>
-    <div class="row" style="margin-left:auto">${picker && accounts ? `<select class="btn sm" id="phAcct" aria-label="Ad account" style="font-weight:600">
+  const pick = picker && accounts ? `<label class="ctl acct"><span class="ctl-l">Account</span><select id="phAcct" aria-label="Ad account">
       ${accounts.filter((x) => x.enabled).map((x) => `<option value="${esc(x.id)}" ${x.id === account ? 'selected' : ''}>${esc(x.name || x.id)}${x.currency ? ' · ' + esc(x.currency) : ''}</option>`).join('')}
-    </select>` : ''}${right}</div></div>`;
+    </select></label>` : '';
+  return `<div class="topbar"><div class="tb-title"><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+    ${pick || right ? `<div class="tb-ctrls">${pick}${right ? `<div class="tb-right">${right}</div>` : ''}</div>` : ''}</div>`;
 }

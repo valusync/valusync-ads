@@ -13,16 +13,19 @@ const S = {
   groupBy: store.get('groupBy', 'none'), sort: store.get('sort', 'spend'), q: '',
   data: null, loading: false, syncing: false, syncMsg: null, dpOpen: false
 };
-const can = (sec) => !!S.user && (S.user.admin || (S.user.sections || []).includes(sec));
+const can = (sec) => !!S.user && (S.user.admin || (sec === 'settings' ? ['team', 'accounts'].some((x) => (S.user.sections || []).includes(x)) : (S.user.sections || []).includes(sec)));
 
 // ---------- numbers ----------
 const acct = () => S.accounts.find((a) => a.id === S.account) || {};
-function money(v, digits) {
+function money(v, digits, compact = false) {
   const cur = acct().currency || 'USD';
   if (v == null || !isFinite(v)) return '—';
-  const d = digits ?? (Math.abs(v) >= 1000 ? 0 : 2);
-  try { return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : 'en-GB', { style: 'currency', currency: cur, maximumFractionDigits: d, minimumFractionDigits: d }).format(v); }
-  catch { return v.toFixed(d); }
+  const abs = Math.abs(v);
+  const o = { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol' };
+  if (compact && abs >= 10000) Object.assign(o, { notation: 'compact', maximumFractionDigits: abs >= 100000 ? 1 : 1 });
+  else { const d = digits ?? (abs >= 1000 || (compact && abs >= 100) ? 0 : 2); Object.assign(o, { maximumFractionDigits: d, minimumFractionDigits: d }); }
+  try { return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : 'en-US', o).format(v); }
+  catch { return Number(v).toFixed(digits ?? 2); }
 }
 const num = (v) => (v == null || !isFinite(v) ? '—' : new Intl.NumberFormat(acct().currency === 'INR' ? 'en-IN' : 'en-GB', { maximumFractionDigits: 0 }).format(v));
 const pct = (v, d = 1) => (v == null || !isFinite(v) ? '—' : (v * 100).toFixed(d) + '%');
@@ -127,36 +130,70 @@ const I = {
 };
 
 // ---------- routing ----------
-const PAGES = { launch: 'launcher', history: 'history', templates: 'templates', rules: 'rules', actions: 'actions', team: 'team', accounts: 'accounts' };
+const PAGES = { launch: 'launcher', history: 'history', templates: 'templates', rules: 'rules', actions: 'actions', settings: 'settings' };
 function route() {
   const full = location.hash.replace(/^#\/?/, '');
   const [h, qs] = full.split('?');
   const query = Object.fromEntries(new URLSearchParams(qs || ''));
   if (h.startsWith('ad/')) return { view: 'ad', id: h.slice(3), query };
   if (h === 'table') return { view: 'table', query };
+  if (h === 'team' || h === 'accounts') return { view: 'settings', tab: h, query };
+  if (h.startsWith('settings')) return { view: 'settings', tab: h.split('/')[1] || '', query };
   if (PAGES[h]) return { view: h, query };
   return { view: 'grid', query };
 }
 function firstAllowed() {
-  const order = [['grid', 'creatives'], ['actions', 'actions'], ['launch', 'launcher'], ['history', 'history'], ['rules', 'rules'], ['templates', 'templates'], ['team', 'team'], ['accounts', 'accounts']];
+  const order = [['grid', 'creatives'], ['actions', 'actions'], ['launch', 'launcher'], ['history', 'history'], ['rules', 'rules'], ['templates', 'templates'], ['settings', 'settings']];
   const hit = order.find(([, sec]) => can(sec));
   return hit ? hit[0] : null;
 }
 
+const NI = {
+  chart: '<path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  rocket: '<path d="M5 15c-1 1-1.5 3.5-1.5 5.5 2 0 4.5-.5 5.5-1.5M14 4c3 0 6 3 6 6-1.5 4-6 7.5-9 8.5L5.5 13C6.5 10 10 5.5 14 4z"/><circle cx="14.5" cy="9.5" r="1.5"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  scale: '<path d="M12 4v16M5 8h14M7 8l-3 6a3 3 0 0 0 6 0zM17 8l-3 6a3 3 0 0 0 6 0z"/>',
+  bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>'
+};
+const ni = (k) => `<svg class="ni" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NI[k]}</svg>`;
+const BUYING = [['actions', 'actions', 'Action list', 'list'], ['launch', 'launcher', 'Bulk launcher', 'rocket'], ['history', 'history', 'Launch history', 'clock'], ['templates', 'templates', 'Templates', 'copy'], ['rules', 'rules', 'Rules &amp; KPIs', 'scale']];
+const TITLES = { grid: 'Creative analytics', table: 'Creative analytics', ad: 'Creative', actions: 'Action list', launch: 'Bulk launcher', history: 'Launch history', templates: 'Templates', rules: 'Rules & KPIs', settings: 'Settings' };
+
 function renderNav() {
   const r = route();
   const on = (v) => (r.view === v || (v === 'grid' && ['grid', 'table', 'ad'].includes(r.view)) ? 'on' : '');
-  const items = [
-    ['grid', 'creatives', 'Creatives'], ['actions', 'actions', 'Action list'], ['launch', 'launcher', 'Bulk launcher'],
-    ['history', 'history', 'Launch history'], ['templates', 'templates', 'Templates'], ['rules', 'rules', 'Rules &amp; KPIs'],
-    ['team', 'team', 'Team &amp; access'], ['accounts', 'accounts', 'Ad accounts']
-  ];
-  $('#nav').innerHTML = items.filter(([, sec]) => can(sec)).map(([v, , label]) => `<a href="#/${v}" class="${on(v)}">${label}</a>`).join('');
+  const buying = BUYING.filter(([, sec]) => can(sec));
+  const inBuying = buying.some(([v]) => v === r.view);
+  if (inBuying) store.set('navBuying', true);
+  const open = inBuying || store.get('navBuying', true);
+  $('#nav').innerHTML = `
+    ${can('creatives') ? `<a href="#/grid" class="${on('grid')}">${ni('chart')}<span>Creative analytics</span></a>` : ''}
+    ${buying.length ? `<button class="navgroup ${open ? 'open' : ''}" id="grpBuying" aria-expanded="${open}">${ni('bolt')}<span>Media buying</span>${ni('chev')}</button>
+      <div class="navsub" ${open ? '' : 'hidden'}>${buying.map(([v, , label, icon]) => `<a href="#/${v}" class="${on(v)}">${ni(icon)}<span>${label}</span></a>`).join('')}</div>` : ''}
+    <div class="navspace"></div>
+    ${can('settings') ? `<a href="#/settings" class="${on('settings')}">${ni('gear')}<span>Settings</span></a>` : ''}`;
+  $('#grpBuying') && ($('#grpBuying').onclick = () => { store.set('navBuying', !open); renderNav(); });
+  $('#mtitle').textContent = TITLES[r.view] || '';
+  document.title = `${TITLES[r.view] || 'ValuSync'} · ValuSync Ads`;
   if (S.user) {
-    $('#who').innerHTML = `Signed in as<b>${esc(S.user.email)}</b><button id="logout">Sign out</button>`;
+    const nm = S.user.name && S.user.name !== S.user.email ? S.user.name : S.user.email;
+    const initials = nm.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
+    $('#who').innerHTML = `<div class="avatar" aria-hidden="true">${esc(initials)}</div><div class="who-t"><b>${esc(nm)}</b><span>${esc(S.user.role === 'admin' ? 'Admin' : S.user.role === 'buyer' ? 'Media buyer' : S.user.role === 'client' ? 'Client' : 'Creative team')}</span></div><button id="logout" class="iconbtn" aria-label="Sign out" title="Sign out"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg></button>`;
     $('#logout').onclick = async () => { await fetch('/api/auth/logout', { method: 'POST' }); location.href = '/login.html'; };
   }
 }
+
+function setDrawer(open) {
+  document.body.classList.toggle('nav-open', open);
+  $('#menuBtn').setAttribute('aria-expanded', String(open));
+}
+$('#menuBtn').onclick = () => setDrawer(!document.body.classList.contains('nav-open'));
+$('#scrim').onclick = () => setDrawer(false);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
 
 // ---------- top bar ----------
 function topBar() {
@@ -165,22 +202,24 @@ function topBar() {
   const label = PRESETS.find((p) => p[0] === S.preset)?.[1] || 'Last 7 days';
   const synced = a.last_synced_at ? new Date(a.last_synced_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', ' + new Date(a.last_synced_at).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'never';
   const st = String(a.last_sync_status || '');
+  const isDetail = route().view === 'ad';
   return `
-  <div class="row">
-    <select class="btn" id="acct" aria-label="Ad account" style="font-weight:600">
-      ${S.accounts.filter((x) => x.enabled).map((x) => `<option value="${esc(x.id)}" ${x.id === S.account ? 'selected' : ''}>${esc(x.name || x.id)}</option>`).join('')}
-    </select>
-    <div class="dp">
-      <button class="btn" id="dpBtn" aria-expanded="${S.dpOpen}">${I.cal}<b>${esc(label)}</b><span class="muted">${esc(fmtRange(rg))}</span>${I.down}</button>
-      ${S.dpOpen ? datePop(rg) : ''}
-    </div>
-    <span class="chip">Attribution: as set on each ad set (7-day click, 1-day view)</span>
-    <div class="row" style="margin-left:auto;gap:12px">
-      <div class="syncinfo">${S.syncing ? 'Pulling from Meta…' : `Last synced ${esc(synced)}`}<br>${st.startsWith('error') && !S.syncing ? `<span class="err">${esc(st.slice(0, 90))}</span>` : 'Auto-sync every 3 hours'}</div>
-      <button class="btn dark" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${I.sync(S.syncing)} ${S.syncing ? 'Syncing…' : 'Sync now'}</button>
+  <div class="topbar">
+    <div class="tb-title"><h1>${isDetail ? 'Creative' : 'Creative analytics'}</h1>
+      <div class="sub">${S.syncing ? 'Pulling the latest numbers from Meta…' : `Synced ${esc(synced)} · auto-sync every 3 hours`}</div></div>
+    <div class="tb-ctrls">
+      <label class="ctl acct"><span class="ctl-l">Account</span><select id="acct" aria-label="Ad account">
+        ${S.accounts.filter((x) => x.enabled).map((x) => `<option value="${esc(x.id)}" ${x.id === S.account ? 'selected' : ''}>${esc(x.name || x.id)}</option>`).join('')}
+      </select></label>
+      <div class="dp">
+        <button class="ctl" id="dpBtn" aria-expanded="${S.dpOpen}" aria-haspopup="dialog"><span class="ctl-l">Date range</span><span class="ctl-v">${I.cal}<b>${esc(label)}</b><span class="muted dp-range">${esc(fmtRange(rg))}</span></span></button>
+        ${S.dpOpen ? datePop(rg) : ''}
+      </div>
+      <button class="btn dark syncbtn" id="syncBtn" ${S.syncing ? 'disabled' : ''} aria-label="Sync now">${I.sync(S.syncing)}<span>${S.syncing ? 'Syncing…' : 'Sync now'}</span></button>
     </div>
   </div>
-  ${S.preset === 'today' ? `<div class="note">Showing today's data since 00:00 in the account's time zone (${esc(a.timezone || 'UTC')}). Meta updates today's numbers with a short delay, so press Sync for the latest.</div>` : ''}
+  ${st.startsWith('error') && !S.syncing ? `<div class="note err">Last sync failed: ${esc(st.slice(8, 200))}</div>` : ''}
+  ${S.preset === 'today' ? `<div class="note">Showing today since 00:00 in the account's time zone (${esc(a.timezone || 'UTC')}). Meta updates today's numbers with a short delay.</div>` : ''}
   ${S.syncMsg ? `<div class="note ${S.syncMsg.err ? 'err' : ''}">${esc(S.syncMsg.text)}</div>` : ''}`;
 }
 
@@ -230,15 +269,16 @@ async function doSync() {
 function kpis() {
   const c = metrics(S.data.totals || {}), p = metrics(S.data.previous || {});
   const delta = (a, b, kind, goodUp = true) => {
-    if (a == null || b == null || !isFinite(a) || !isFinite(b) || b === 0) return '<span>—</span>';
+    if (a == null || b == null || !isFinite(a) || !isFinite(b) || b === 0) return '<span class="dl flat">—</span>';
     const d = kind === 'pts' ? (a - b) * 100 : (a - b) / Math.abs(b) * 100;
-    const cls = Math.abs(d) < 0.05 ? 'flat' : (d > 0) === goodUp ? 'up' : 'down';
-    const txt = (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(kind === 'pts' ? 2 : 1) + (kind === 'pts' ? ' pts' : '%');
-    return `<b class="${cls}">${txt}</b>`;
+    const cls = goodUp === null || Math.abs(d) < 0.05 ? 'flat' : (d > 0) === goodUp ? 'up' : 'down';
+    const arrow = d > 0 ? '↑' : d < 0 ? '↓' : '';
+    const txt = arrow + ' ' + Math.abs(d).toFixed(kind === 'pts' ? 2 : 1) + (kind === 'pts' ? ' pts' : '%');
+    return `<span class="dl ${cls}">${txt}</span>`;
   };
   const K = [
-    ['Spend', money(c.spend), delta(c.spend, p.spend, '%'), 'flat'],
-    ['Revenue', money(c.revenue), delta(c.revenue, p.revenue, '%')],
+    ['Spend', money(c.spend, undefined, true), delta(c.spend, p.spend, '%', null)],
+    ['Revenue', money(c.revenue, undefined, true), delta(c.revenue, p.revenue, '%')],
     ['ROAS', ratio(c.roas), delta(c.roas, p.roas, '%')],
     ['Purchases', num(c.purchases), delta(c.purchases, p.purchases, '%')],
     ['CPA', money(c.cpa), delta(c.cpa, p.cpa, '%', false)],
@@ -247,7 +287,8 @@ function kpis() {
     ['Hold rate', pct(c.hold), delta(c.hold, p.hold, 'pts')]
   ];
   const r = S.data.range || {};
-  return `<div class="foot" style="margin-bottom:-10px">Changes compared with ${r.prevSince ? esc(fmtRange([r.prevSince, r.prevUntil])) : 'the previous period'}</div><div class="kpis">${K.map(([l, v, d, neutral]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${neutral ? d.replace(/class="(up|down)"/, 'class="flat"') : d}</div></div>`).join('')}</div>`;
+  return `<section class="kpis" aria-label="Account totals">${K.map(([l, v, d]) => `<div class="kpi"><div class="l">${l}</div><div class="vrow"><div class="v" title="${esc(v)}">${v}</div>${d}</div></div>`).join('')}</section>
+    <div class="foot">Arrows compare with ${r.prevSince ? esc(fmtRange([r.prevSince, r.prevUntil])) : 'the previous period of the same length'}.</div>`;
 }
 
 // ---------- filters / sorting / grouping ----------
@@ -264,6 +305,7 @@ function visibleAds() {
   let ads = (S.data?.ads || []).map((a) => ({ ...a, m: metrics(a, isVid(a)), nt: nameTags(a.name) }));
   ads = ads.filter((a) => {
     if (S.status === 'active' && a.effective_status !== 'ACTIVE') return false;
+    if (S.status === 'paused' && !String(a.effective_status || '').includes('PAUSED')) return false;
     if (S.format !== 'all' && a.format !== S.format) return false;
     if (a.m.spend < (+S.minSpend || 0)) return false;
     if (q && !(`${a.name} ${a.campaign_name} ${a.adset_name} ${(a.tags || []).join(' ')}`.toLowerCase().includes(q))) return false;
@@ -300,14 +342,21 @@ function groupTotals(ads) {
 
 function toolbar(view) {
   const opt = (v, cur, l) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`;
-  return `<div class="row">
-    <div class="seg"><a href="#/grid" class="${view === 'grid' ? 'on' : ''}">Grid</a><a href="#/table" class="${view === 'table' ? 'on' : ''}">Table</a></div>
-    <label class="search">${I.search}<input id="q" placeholder="Search ad name, campaign or tag" aria-label="Search" value="${esc(S.q)}"></label>
-    <select class="btn sm" id="fStatus" aria-label="Status">${opt('all', S.status, 'Status: All with delivery')}${opt('active', S.status, 'Status: Active only')}</select>
-    <select class="btn sm" id="fFormat" aria-label="Format">${opt('all', S.format, 'Format: All')}${opt('video', S.format, 'Video')}${opt('image', S.format, 'Image')}${opt('carousel', S.format, 'Carousel')}${opt('flexible', S.format, 'Flexible')}</select>
-    <select class="btn sm" id="fMin" aria-label="Minimum spend">${[0, 10, 50, 100, 500, 1000].map((v) => opt(v, S.minSpend, v ? `Spend ≥ ${money(v, 0)}` : 'Any spend')).join('')}</select>
-    <select class="btn sm" id="fGroup" aria-label="Group by">${opt('none', S.groupBy, 'Group by: None')}${opt('angle', S.groupBy, 'Group by: Angle')}${opt('hook', S.groupBy, 'Group by: Hook')}${opt('format', S.groupBy, 'Group by: Format')}${opt('campaign', S.groupBy, 'Group by: Campaign')}</select>
-    <select class="btn sm" id="fSort" aria-label="Sort" style="margin-left:auto">${Object.entries(SORTS).map(([k, l]) => opt(k, S.sort, `Sort: ${l}${k === 'cpa' ? ' (low → high)' : ' (high → low)'}`)).join('')}</select>
+  const fsel = (id, label, html) => `<label class="fsel"><span>${label}</span><select id="${id}">${html}</select></label>`;
+  const n = visibleAds().length, total = (S.data?.ads || []).length;
+  return `<div class="filters">
+    <div class="f-top">
+      <div class="seg" role="tablist" aria-label="View"><a href="#/grid" class="${view === 'grid' ? 'on' : ''}" aria-label="Grid view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>Grid</a><a href="#/table" class="${view === 'table' ? 'on' : ''}" aria-label="Table view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Table</a></div>
+      <label class="search">${I.search}<input id="q" type="search" placeholder="Search ads, campaigns or tags" aria-label="Search" value="${esc(S.q)}"></label>
+      <span class="count">${n === total ? `${total} creatives` : `${n} of ${total} creatives`}</span>
+    </div>
+    <div class="f-row">
+      ${fsel('fStatus', 'Status', opt('all', S.status, 'All') + opt('active', S.status, 'Active') + opt('paused', S.status, 'Paused'))}
+      ${fsel('fFormat', 'Format', opt('all', S.format, 'All') + opt('video', S.format, 'Video') + opt('image', S.format, 'Image') + opt('carousel', S.format, 'Carousel') + opt('flexible', S.format, 'Flexible'))}
+      ${fsel('fMin', 'Spend', [0, 10, 50, 100, 500, 1000].map((v) => opt(v, S.minSpend, v ? `≥ ${money(v, 0)}` : 'Any')).join(''))}
+      ${fsel('fGroup', 'Group', opt('none', S.groupBy, 'None') + opt('angle', S.groupBy, 'Angle') + opt('hook', S.groupBy, 'Hook') + opt('format', S.groupBy, 'Format') + opt('campaign', S.groupBy, 'Campaign'))}
+      ${fsel('fSort', 'Sort', Object.entries(SORTS).map(([k, l]) => opt(k, S.sort, `${l} ${k === 'cpa' ? '↑' : '↓'}`)).join(''))}
+    </div>
   </div>`;
 }
 function wireToolbar() {
@@ -341,16 +390,16 @@ function card(a) {
     <div class="thumb">
       ${a.thumbnail_url ? `<img src="${esc(a.thumbnail_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
       <span class="badge">${formatBadge(a)}</span>
-      <span class="status" style="color:${sc}">● ${sl}</span>
+      <span class="status"><i style="background:${sc}"></i>${sl}</span>
       ${v ? `<span class="play">${I.play()}</span>` : ''}
     </div>
     <div class="cbody">
       <div class="cname mono">${esc(a.name)}</div>
       ${tagChips(a)}
       <div class="mets">
-        <div><div class="l">Spend</div><div class="v">${money(m.spend)}</div></div>
+        <div><div class="l">Spend</div><div class="v">${money(m.spend, undefined, true)}</div></div>
         <div><div class="l">ROAS</div><div class="v ${roasClass(m.roas)}">${ratio(m.roas)}</div></div>
-        <div><div class="l">CPA</div><div class="v">${money(m.cpa)}</div></div>
+        <div><div class="l">CPA</div><div class="v">${money(m.cpa, undefined, true)}</div></div>
         <div><div class="l">Hook rate</div><div class="v s">${pct(m.hook)}</div></div>
         <div><div class="l">Hold rate</div><div class="v s">${pct(m.hold)}</div></div>
         <div><div class="l">CTR</div><div class="v s">${pct(m.ctr, 2)}</div></div>
@@ -588,7 +637,18 @@ const ctx = {
   setAccount(id) { S.account = id; store.set('account', id); S.data = null; },
   reload: () => render(), loadAccounts: () => loadAccounts(), route
 };
-const MODULES = { team: Team, launch: Launcher, history: Launcher, templates: Launcher, rules: Rules, actions: Rules };
+const MODULES = { launch: Launcher, history: Launcher, templates: Launcher, rules: Rules, actions: Rules };
+
+function settingsView(main, r) {
+  const tabs = [['accounts', 'Ad accounts'], ['team', 'Team & access']].filter(([k]) => can(k));
+  const tab = tabs.find(([k]) => k === r.tab) ? r.tab : tabs[0][0];
+  main.innerHTML = `<div class="topbar"><div class="tb-title"><h1>Settings</h1><div class="sub">${S.user?.admin ? 'Ad accounts and who can see what.' : 'Your access.'}</div></div></div>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<a role="tab" href="#/settings/${k}" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}">${esc(l)}</a>`).join('')}</div>
+    <div id="setBody" class="setbody"></div>`;
+  const body = $('#setBody');
+  if (tab === 'team') Team.mount(body, ctx);
+  else { body.innerHTML = accountsView(); wireAccounts(); }
+}
 
 function render() {
   renderNav();
@@ -601,9 +661,8 @@ function render() {
     main.innerHTML = '<div class="empty">You don\'t have access to any section yet. Ask an admin.</div>';
     return;
   }
-  if (r.view === 'team') { Team.mount(main, ctx); return; }
-  if (!S.accounts.length) { main.innerHTML = `<div class="empty">No ad accounts yet. ${S.user?.admin ? 'Add one under <a href="#/accounts">Ad accounts</a>.' : 'Ask an admin to give you access to one.'}</div>`; if (r.view === 'accounts') { main.innerHTML = accountsView(); wireAccounts(); } return; }
-  if (r.view === 'accounts') { main.innerHTML = accountsView(); wireAccounts(); return; }
+  if (r.view === 'settings') { settingsView(main, r); return; }
+  if (!S.accounts.length) { main.innerHTML = `<div class="empty">No ad accounts yet. ${S.user?.admin ? 'Add one under <a href="#/settings/accounts">Settings → Ad accounts</a>.' : 'Ask an admin to give you access to one.'}</div>`; return; }
   if (MODULES[r.view]) { MODULES[r.view].mount(main, ctx, r); return; }
   if (!S.account) { main.innerHTML = '<div class="empty">All ad accounts are switched off. Turn one on under Ad accounts.</div>'; return; }
   let body;
@@ -646,7 +705,7 @@ async function load() {
 document.addEventListener('click', (e) => {
   if (S.dpOpen && !e.target.closest('.dp')) { S.dpOpen = false; render(); }
 });
-window.addEventListener('hashchange', () => { if (!route().view.startsWith('ad')) detailCache = null; render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { setDrawer(false); if (!route().view.startsWith('ad')) detailCache = null; render(); window.scrollTo(0, 0); });
 
 (async function start() {
   try {
