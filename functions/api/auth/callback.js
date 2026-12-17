@@ -1,5 +1,7 @@
 // Google sends the visitor back here after they sign in.
-import { getCookie, makeSession, sessionCookie, isAllowed } from '../../../lib/auth.js';
+import { getCookie, makeSession, sessionCookie, isAllowed, readSession } from '../../../lib/auth.js';
+import { getMember, requestAccess, isEnvAdmin } from '../../../lib/access.js';
+import { finishDriveConnect } from '../../../lib/google.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -14,6 +16,12 @@ export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
+  if (state && state.startsWith('drive.')) {
+    // Second Google step: read access to Drive for the bulk launcher.
+    const session = await readSession(env, request);
+    if (!session || !code || state !== getCookie(request, 'vs_dstate')) return page('The Google Drive link expired. Please connect Drive again from the launcher.');
+    return finishDriveConnect(env, url, code);
+  }
   if (!code || !state || state !== getCookie(request, 'vs_state')) return page('The sign-in link expired. Please start again.');
 
   const res = await fetch('https://oauth2.googleapis.com/token', {
@@ -38,7 +46,12 @@ export async function onRequestGet({ request, env }) {
   } catch { return page('Could not read the Google response.'); }
 
   if (claims.aud !== env.GOOGLE_CLIENT_ID || !claims.email_verified) return page('This Google account could not be verified.');
-  if (!isAllowed(env, claims.email)) return page(`${esc(claims.email)} doesn't have access. Ask an admin to add you.`);
+  const member = await getMember(env, claims.email);
+  if (member && member.status === 'blocked') return page(`${esc(claims.email)} doesn't have access. Ask an admin.`);
+  if (!member && !isEnvAdmin(env, claims.email)) {
+    if (!isAllowed(env, claims.email)) return page(`${esc(claims.email)} doesn't have access. Ask an admin to add you.`);
+    await requestAccess(env, claims.email, claims.name);
+  }
 
   const session = await makeSession(env, { email: claims.email, name: claims.name || claims.email });
   const headers = new Headers({ Location: '/' });

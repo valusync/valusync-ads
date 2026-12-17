@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Google Drive</title>
+<link rel="stylesheet" href="/styles.css"></head>
+<body><div class="empty" style="margin:40px auto;max-width:420px" id="m">Google Drive connected. You can close this window.</div>
+<script>
+  const ok = new URLSearchParams(location.search).get('ok') === '1';
+  if (!ok) document.getElementById('m').textContent = "Google Drive wasn't connected. Close this window and try again.";
+  if (window.opener) { try { window.opener.postMessage('vs-drive', location.origin); } catch (e) {} setTimeout(() => window.close(), 400); }
+  else setTimeout(() => { location.href = '/#/launch'; }, 1200);
+</script></body></html>

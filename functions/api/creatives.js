@@ -2,6 +2,7 @@
 // plus account totals for the range and the period before it.
 import { json, bad, isYmd, isAccountId } from '../../lib/http.js';
 import { addDays } from '../../lib/sync.js';
+import { canAccount } from '../../lib/access.js';
 
 const SUMS = `SUM(spend) AS spend, SUM(impressions) AS impressions, SUM(link_clicks) AS link_clicks,
   SUM(purchases) AS purchases, SUM(revenue) AS revenue, SUM(video_3s) AS video_3s, SUM(thruplays) AS thruplays`;
@@ -10,13 +11,14 @@ function daysBetween(a, b) {
   return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000) + 1;
 }
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, env, data }) {
   const u = new URL(request.url);
   const account = u.searchParams.get('account');
   const since = u.searchParams.get('since');
   const until = u.searchParams.get('until');
   if (!isAccountId(account) || !isYmd(since) || !isYmd(until) || since > until) return bad('Bad account or dates');
 
+  if (!canAccount(data.user, account)) return bad('No access to that ad account', 403);
   const acct = await env.DB.prepare('SELECT * FROM accounts WHERE id = ? AND enabled = 1').bind(account).first();
   if (!acct) return bad('Unknown account', 404);
 

@@ -1,7 +1,8 @@
 // One creative: details, totals for the range, and its day-by-day numbers.
 import { json, bad, isYmd } from '../../../lib/http.js';
+import { canAccount } from '../../../lib/access.js';
 
-export async function onRequestGet({ request, env, params }) {
+export async function onRequestGet({ request, env, params, data }) {
   const id = String(params.id || '');
   const u = new URL(request.url);
   const since = u.searchParams.get('since');
@@ -10,6 +11,7 @@ export async function onRequestGet({ request, env, params }) {
 
   const ad = await env.DB.prepare(`SELECT a.*, c.name AS account_name, c.currency, c.timezone FROM ads a
     JOIN accounts c ON c.id = a.account_id WHERE a.id = ? AND c.enabled = 1`).bind(id).first();
+  if (ad && !canAccount(data.user, ad.account_id)) return bad('No access to that ad account', 403);
   if (!ad) return bad('Creative not found', 404);
 
   const [days, tot, tags] = await env.DB.batch([
@@ -25,9 +27,11 @@ export async function onRequestGet({ request, env, params }) {
 }
 
 // Add or remove a manual tag: { tag, remove: true|false }
-export async function onRequestPost({ request, env, params }) {
+export async function onRequestPost({ request, env, params, data }) {
   const id = String(params.id || '');
   if (!/^\d{5,25}$/.test(id)) return bad('Bad ad');
+  const owner = await env.DB.prepare('SELECT account_id FROM ads WHERE id = ?').bind(id).first();
+  if (!owner || !canAccount(data.user, owner.account_id)) return bad('No access to that ad', 403);
   const body = await request.json().catch(() => ({}));
   const tag = String(body.tag || '').trim().slice(0, 60);
   if (!tag) return bad('Empty tag');

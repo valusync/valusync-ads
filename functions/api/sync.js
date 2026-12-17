@@ -1,10 +1,11 @@
 // The Sync button: pulls the last 3 days (including today) for one account.
 import { json, bad, isAccountId } from '../../lib/http.js';
 import { syncAccount } from '../../lib/sync.js';
+import { canAccount } from '../../lib/access.js';
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, data }) {
   const body = await request.json().catch(() => ({}));
-  if (!isAccountId(body.account)) return bad('Bad account');
+  if (!isAccountId(body.account) || !canAccount(data.user, body.account)) return bad('No access to that ad account', 403);
   const acct = await env.DB.prepare('SELECT id FROM accounts WHERE id = ? AND enabled = 1').bind(body.account).first();
   if (!acct) return bad('Unknown account', 404);
   if (!env.META_TOKEN) return bad('Setup needed: META_TOKEN is not set', 500);

@@ -1,12 +1,10 @@
 // ValuSync Ads — creative analytics dashboard (front end).
 // Plain JavaScript, no build step: edit and push, Cloudflare redeploys.
 
-const $ = (sel, el = document) => el.querySelector(sel);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const store = {
-  get(k, d) { try { const v = localStorage.getItem('vs.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('vs.' + k, JSON.stringify(v)); } catch { /* private mode */ } }
-};
+import { $, esc, store, api } from './ui.js';
+import * as Team from './team.js';
+import * as Launcher from './launcher.js';
+import * as Rules from './rules.js';
 
 const S = {
   user: null, accounts: [], account: store.get('account', null),
@@ -15,15 +13,7 @@ const S = {
   groupBy: store.get('groupBy', 'none'), sort: store.get('sort', 'spend'), q: '',
   data: null, loading: false, syncing: false, syncMsg: null, dpOpen: false
 };
-
-// ---------- API ----------
-async function api(path, opts = {}) {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
-  if (res.status === 401) { location.href = '/login.html'; throw new Error('signed out'); }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok && !('ok' in body)) throw new Error(body.error || `Request failed (${res.status})`);
-  return body;
-}
+const can = (sec) => !!S.user && (S.user.admin || (S.user.sections || []).includes(sec));
 
 // ---------- numbers ----------
 const acct = () => S.accounts.find((a) => a.id === S.account) || {};
@@ -137,22 +127,31 @@ const I = {
 };
 
 // ---------- routing ----------
+const PAGES = { launch: 'launcher', history: 'history', templates: 'templates', rules: 'rules', actions: 'actions', team: 'team', accounts: 'accounts' };
 function route() {
-  const h = location.hash.replace(/^#\/?/, '');
-  if (h.startsWith('ad/')) return { view: 'ad', id: h.slice(3) };
-  if (h === 'table') return { view: 'table' };
-  if (h === 'accounts') return { view: 'accounts' };
-  return { view: 'grid' };
+  const full = location.hash.replace(/^#\/?/, '');
+  const [h, qs] = full.split('?');
+  const query = Object.fromEntries(new URLSearchParams(qs || ''));
+  if (h.startsWith('ad/')) return { view: 'ad', id: h.slice(3), query };
+  if (h === 'table') return { view: 'table', query };
+  if (PAGES[h]) return { view: h, query };
+  return { view: 'grid', query };
+}
+function firstAllowed() {
+  const order = [['grid', 'creatives'], ['actions', 'actions'], ['launch', 'launcher'], ['history', 'history'], ['rules', 'rules'], ['templates', 'templates'], ['team', 'team'], ['accounts', 'accounts']];
+  const hit = order.find(([, sec]) => can(sec));
+  return hit ? hit[0] : null;
 }
 
 function renderNav() {
   const r = route();
   const on = (v) => (r.view === v || (v === 'grid' && ['grid', 'table', 'ad'].includes(r.view)) ? 'on' : '');
-  $('#nav').innerHTML = `
-    <a href="#/grid" class="${on('grid')}">Creatives</a>
-    <span>Reports <i class="pill-soon">Soon</i></span>
-    <span>Bulk launcher <i class="pill-soon">Phase 3</i></span>
-    <a href="#/accounts" class="${on('accounts')}">Accounts &amp; access</a>`;
+  const items = [
+    ['grid', 'creatives', 'Creatives'], ['actions', 'actions', 'Action list'], ['launch', 'launcher', 'Bulk launcher'],
+    ['history', 'history', 'Launch history'], ['templates', 'templates', 'Templates'], ['rules', 'rules', 'Rules &amp; KPIs'],
+    ['team', 'team', 'Team &amp; access'], ['accounts', 'accounts', 'Ad accounts']
+  ];
+  $('#nav').innerHTML = items.filter(([, sec]) => can(sec)).map(([v, , label]) => `<a href="#/${v}" class="${on(v)}">${label}</a>`).join('');
   if (S.user) {
     $('#who').innerHTML = `Signed in as<b>${esc(S.user.email)}</b><button id="logout">Sign out</button>`;
     $('#logout').onclick = async () => { await fetch('/api/auth/logout', { method: 'POST' }); location.href = '/login.html'; };
@@ -467,7 +466,8 @@ function detailView(id) {
           <span class="muted">Post ID</span>
           ${ad.post_id ? `<b class="mono" style="font-size:13px">${esc(ad.post_id)}</b>
             <button class="btn sm" id="copyPost" style="height:32px">Copy</button>
-            <a class="btn sm" style="height:32px" href="https://www.facebook.com/${esc(ad.post_id)}" target="_blank" rel="noopener">Facebook post ↗</a>` : '<span class="muted">Not loaded yet. Press Sync now.</span>'}
+            <a class="btn sm" style="height:32px" href="https://www.facebook.com/${esc(ad.post_id)}" target="_blank" rel="noopener">Facebook post ↗</a>
+            ${can('launcher') ? `<a class="btn sm dark" style="height:32px" href="#/launch?post=${encodeURIComponent(ad.post_id)}&name=${encodeURIComponent(ad.name || '')}">Launch in Scaling</a>` : ''}` : '<span class="muted">Not loaded yet. Press Sync now.</span>'}
           ${ad.ig_permalink ? `<a class="btn sm" style="height:32px" href="${esc(ad.ig_permalink)}" target="_blank" rel="noopener">Instagram post ↗</a>` : ''}
         </div>
         <div class="tags" style="align-items:center">${chips.join('')}
@@ -583,16 +583,34 @@ function wireAccounts() {
 }
 
 // ---------- main render ----------
+const ctx = {
+  get S() { return S; }, can,
+  setAccount(id) { S.account = id; store.set('account', id); S.data = null; },
+  reload: () => render(), loadAccounts: () => loadAccounts(), route
+};
+const MODULES = { team: Team, launch: Launcher, history: Launcher, templates: Launcher, rules: Rules, actions: Rules };
+
 function render() {
   renderNav();
   const r = route();
   const main = $('#main');
-  if (!S.accounts.length) { main.innerHTML = `<div class="empty">No ad accounts yet. ${S.user?.admin ? 'Add one under <a href="#/accounts">Accounts &amp; access</a>.' : 'Ask an admin to add one.'}</div>`; if (r.view === 'accounts') { main.innerHTML = accountsView(); wireAccounts(); } return; }
+  const need = r.view === 'grid' || r.view === 'table' || r.view === 'ad' ? 'creatives' : PAGES[r.view];
+  if (!can(need)) {
+    const first = firstAllowed();
+    if (first && first !== r.view) { location.hash = '#/' + first; return; }
+    main.innerHTML = '<div class="empty">You don\'t have access to any section yet. Ask an admin.</div>';
+    return;
+  }
+  if (r.view === 'team') { Team.mount(main, ctx); return; }
+  if (!S.accounts.length) { main.innerHTML = `<div class="empty">No ad accounts yet. ${S.user?.admin ? 'Add one under <a href="#/accounts">Ad accounts</a>.' : 'Ask an admin to give you access to one.'}</div>`; if (r.view === 'accounts') { main.innerHTML = accountsView(); wireAccounts(); } return; }
   if (r.view === 'accounts') { main.innerHTML = accountsView(); wireAccounts(); return; }
+  if (MODULES[r.view]) { MODULES[r.view].mount(main, ctx, r); return; }
+  if (!S.account) { main.innerHTML = '<div class="empty">All ad accounts are switched off. Turn one on under Ad accounts.</div>'; return; }
   let body;
   if (r.view === 'ad') body = detailView(r.id);
   else {
     store.set('lastList', r.view);
+    if (!S.data && !S.loading) { load(); return; }
     body = !S.data ? '<div class="empty">Loading…</div>' : `${kpis()}${toolbar(r.view)}${r.view === 'table' ? tableView() : gridView()}
       <div class="foot">Hook rate = 3-sec video plays ÷ impressions. Hold rate = ThruPlays (15-sec, or the full video if shorter) ÷ impressions. Data from Meta, last synced ${acct().last_synced_at ? esc(new Date(acct().last_synced_at).toLocaleString()) : 'never'}.</div>`;
   }
@@ -611,15 +629,17 @@ async function loadAccounts() {
 
 let loadSeq = 0;
 async function load() {
-  if (!S.account) return render();
+  const r = route();
+  if (!S.account || !can('creatives') || !['grid', 'table', 'ad'].includes(r.view)) return render();
   const seq = ++loadSeq;
   const [since, until] = rangeFor(S.preset);
-  S.data = null; detailCache = null; render();
+  S.data = null; S.loading = true; detailCache = null; render();
   try {
     const d = await api(`/api/creatives?account=${encodeURIComponent(S.account)}&since=${since}&until=${until}`);
     if (seq !== loadSeq) return;
     S.data = d;
   } catch (e) { S.data = { ads: [], totals: {}, previous: {} }; S.syncMsg = { err: true, text: e.message }; }
+  S.loading = false;
   render();
 }
 

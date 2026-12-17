@@ -1,9 +1,13 @@
-// Runs before every request: sets up the database and makes sure the visitor is signed in.
+// Runs before every request: sets up the database, makes sure the visitor is signed in
+// and approved, and checks they may use the section they're asking for.
 import { ensureSchema, seedAccounts } from '../lib/db.js';
-import { readSession, isAdmin } from '../lib/auth.js';
+import { readSession } from '../lib/auth.js';
+import { resolveUser, guardFor, allowedBy } from '../lib/access.js';
 import { json } from '../lib/http.js';
 
-const PUBLIC = ['/login', '/login.html', '/styles.css', '/favicon.svg', '/api/auth/login', '/api/auth/callback', '/api/cron'];
+const PUBLIC = ['/login', '/login.html', '/pending.html', '/styles.css', '/favicon.svg', '/api/auth/login', '/api/auth/callback', '/api/cron'];
+// Pages a signed-in person who is still waiting for approval may open.
+const PENDING_OK = ['/api/me', '/api/auth/logout'];
 let seeded = false;
 
 export async function onRequest(context) {
@@ -16,15 +20,27 @@ export async function onRequest(context) {
 
   if (PUBLIC.includes(url.pathname)) return next();
 
-  let user = await readSession(env, request);
+  let session = await readSession(env, request);
   // Local testing only: never active on a real domain.
-  if (!user && env.DEV_BYPASS_AUTH === '1' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
-    user = { email: 'dev@localhost', name: 'Local test' };
+  if (!session && env.DEV_BYPASS_AUTH === '1' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
+    session = { email: request.headers.get('x-dev-user') || 'dev@localhost', name: 'Local test' };
   }
-  if (!user) {
+  if (!session) {
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not signed in' }, 401);
     return Response.redirect(`${url.origin}/login.html`, 302);
   }
-  context.data.user = { ...user, admin: isAdmin(env, user.email) || user.email === 'dev@localhost' };
+
+  const user = await resolveUser(env, session);
+  context.data.user = user;
+
+  if (user.status !== 'active') {
+    if (PENDING_OK.includes(url.pathname)) return next();
+    if (url.pathname.startsWith('/api/')) return json({ error: 'Waiting for an admin to approve your access', pending: true }, 403);
+    return Response.redirect(`${url.origin}/pending.html`, 302);
+  }
+
+  if (url.pathname.startsWith('/api/') && !allowedBy(user, guardFor(url.pathname))) {
+    return json({ error: "You don't have access to this section. Ask an admin." }, 403);
+  }
   return next();
 }

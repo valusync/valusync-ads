@@ -1,11 +1,12 @@
 // Lists ad accounts; admins can add or switch accounts on and off.
 import { json, bad, isAccountId } from '../../lib/http.js';
+import { canAccount } from '../../lib/access.js';
 
 export async function onRequestGet({ env, data }) {
   const where = data.user.admin ? '' : 'WHERE enabled = 1';
   const r = await env.DB.prepare(`SELECT a.*, (SELECT MIN(date) FROM daily d WHERE d.account_id = a.id) AS first_date
     FROM accounts a ${where} ORDER BY name`).all();
-  return json({ accounts: r.results });
+  return json({ accounts: r.results.filter((a) => canAccount(data.user, a.id)) });
 }
 
 export async function onRequestPost({ request, env, data }) {
