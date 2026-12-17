@@ -74,8 +74,12 @@ Share the client's ad account with ValuSync's business manager (full control), a
 then **Accounts & access → Add account** in the dashboard.
 
 ## Naming convention (powers the tags and Group by)
-`ANGLE_HOOK_FORMAT_vN`, e.g. `PRICEOBJ_H1_UGC_v2` → Angle: Priceobj, Hook 1, UGC, version v2.
-Ads not in this format still show; they just don't get automatic tags.
+Recommended: `ANGLE_HOOK_FORMAT_vN`, e.g. `PRICEOBJ_H1_UGC_v2`.
+The reader is forgiving: any order, any separator (`_ - |` or spaces), any letter case, and extra words
+like "Copy" are fine. It looks for a hook (`H1`, `Hook2`), a version (`v3`), a known format word
+(UGC, Static, Carousel, Reel, Testimonial, Review, Founder, Demo…) and takes the first other word as the angle.
+The full ad name from Meta is always shown; tags are an extra layer. Names with none of these just show without tags.
+You can also add manual tags to any creative on its detail page.
 
 ## Files
 - `public/` — the screens (plain HTML, CSS, JavaScript)

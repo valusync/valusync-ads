@@ -58,13 +58,32 @@ function roasClass(r) {
   return r >= avg * 1.15 ? 'up' : r <= avg * 0.85 ? 'down' : '';
 }
 
-// ---------- naming convention → tags (ANGLE_HOOK_FORMAT_v1) ----------
+// ---------- naming convention → tags ----------
+// Reads tags from ad names, tolerating mistakes: any order, any separator
+// (_ - | space), any letter case, extra words like "Copy". The full ad name is
+// always shown; tags are an extra layer on top.
+const FORMAT_WORDS = {
+  ugc: 'UGC', static: 'Static', image: 'Static', img: 'Static', carousel: 'Carousel', car: 'Carousel',
+  reel: 'Reel', reels: 'Reel', video: 'Video', vid: 'Video', talkinghead: 'Talking head', th: 'Talking head',
+  testimonial: 'Testimonial', review: 'Review', reviews: 'Review', founder: 'Founder', demo: 'Demo',
+  gif: 'GIF', meme: 'Meme', unboxing: 'Unboxing', podcast: 'Podcast', greenscreen: 'Green screen',
+  skit: 'Skit', vsl: 'VSL', story: 'Story', stories: 'Story', collage: 'Collage', comparison: 'Comparison', vs: 'Comparison'
+};
+const NOISE = /^(copy|dup|duplicate|new|final|ad|\d{1,8})$/i;
 function nameTags(name) {
-  const t = String(name || '').split(/[_|]/).map((s) => s.trim()).filter(Boolean);
-  if (t.length < 3) return null;
-  const pretty = (s) => (/^[A-Z0-9]{2,3}$/.test(s) ? s : s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/-/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()));
-  const version = t.find((x) => /^v\d+$/i.test(x));
-  return { angle: pretty(t[0]), hook: /^h\d+$/i.test(t[1]) ? 'Hook ' + t[1].slice(1) : pretty(t[1]), format: pretty(t[2]), version };
+  const tokens = String(name || '').split(/[\s_|\-–—\/.,+()\[\]]+/).filter(Boolean);
+  let hook = null, version = null, format = null;
+  const rest = [];
+  for (const t of tokens) {
+    const l = t.toLowerCase();
+    if (!hook && /^(h|hook)0*\d{1,2}$/.test(l)) { hook = 'Hook ' + Number(l.replace(/\D/g, '')); continue; }
+    if (!version && /^v(er)?\d{1,3}$/.test(l)) { version = 'v' + l.replace(/\D/g, ''); continue; }
+    if (!format && FORMAT_WORDS[l]) { format = FORMAT_WORDS[l]; continue; }
+    if (!NOISE.test(t)) rest.push(t);
+  }
+  if (!hook && !version && !format) return null; // not following the convention at all
+  const pretty = (s) => (/^[A-Z0-9]{2,3}$/.test(s) ? s : s.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, (c) => c.toUpperCase()));
+  return { angle: rest.length ? pretty(rest[0]) : null, hook, format, version };
 }
 
 // ---------- dates (in the ad account's time zone) ----------
@@ -263,7 +282,11 @@ function groups(ads) {
   if (S.groupBy === 'none') return [[null, ads]];
   const g = new Map();
   for (const a of ads) {
-    const k = S.groupBy === 'campaign' ? (a.campaign_name || 'No campaign') : (a.nt ? a.nt[S.groupBy] : null) || 'Untagged (name not in convention)';
+    let k;
+    if (S.groupBy === 'campaign') k = a.campaign_name || 'No campaign';
+    else if (S.groupBy === 'format') k = (a.nt && a.nt.format) || (a.format ? a.format.charAt(0).toUpperCase() + a.format.slice(1) : null);
+    else k = a.nt ? a.nt[S.groupBy] : null;
+    k = k || `No ${S.groupBy} in ad name`;
     if (!g.has(k)) g.set(k, []);
     g.get(k).push(a);
   }
@@ -306,7 +329,9 @@ function formatBadge(a) {
 function tagChips(a) {
   const out = [];
   if (a.nt) {
-    out.push(`<span class="tag a">${esc(a.nt.angle)}</span>`, `<span class="tag">${esc(a.nt.hook)}</span>`, `<span class="tag">${esc(a.nt.format)}</span>`);
+    if (a.nt.angle) out.push(`<span class="tag a">${esc(a.nt.angle)}</span>`);
+    if (a.nt.hook) out.push(`<span class="tag">${esc(a.nt.hook)}</span>`);
+    if (a.nt.format) out.push(`<span class="tag">${esc(a.nt.format)}</span>`);
   }
   for (const t of a.tags || []) out.push(`<span class="tag m">${esc(t)}</span>`);
   return out.length ? `<div class="tags">${out.join('')}</div>` : '';
@@ -409,7 +434,7 @@ function detailView(id) {
   const maxSpend = Math.max(1, ...days.map((d) => +d.spend || 0));
   const mb = (l, val, cls = '') => `<div class="mbox"><div class="l">${l}</div><div class="v ${cls}">${val}</div></div>`;
   const chips = [];
-  if (nt) chips.push(`<span class="tag a">Angle: ${esc(nt.angle)}</span>`, `<span class="tag">Hook: ${esc(nt.hook)}</span>`, `<span class="tag">Format: ${esc(nt.format)}</span>`, nt.version ? `<span class="tag">Version: ${esc(nt.version)}</span>` : '');
+  if (nt) chips.push(nt.angle ? `<span class="tag a">Angle: ${esc(nt.angle)}</span>` : '', nt.hook ? `<span class="tag">Hook: ${esc(nt.hook)}</span>` : '', nt.format ? `<span class="tag">Format: ${esc(nt.format)}</span>` : '', nt.version ? `<span class="tag">Version: ${esc(nt.version)}</span>` : '');
   for (const t of tags) chips.push(`<span class="tag m">${esc(t)} <button data-untag="${esc(t)}" aria-label="Remove tag ${esc(t)}" style="border:0;background:none;cursor:pointer;padding:0 0 0 4px">×</button></span>`);
 
   return `
