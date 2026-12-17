@@ -12,7 +12,6 @@ export async function onRequestGet({ request, env, data }) {
   const cid = out.ad && out.ad.creative && out.ad.creative.id;
   if (cid) {
     await tryIt('thumb_single', () => metaGet(env, cid, { fields: 'thumbnail_url', thumbnail_width: '600', thumbnail_height: '600' }));
-    await tryIt('thumb_batch', () => metaGet(env, '', { ids: cid, fields: 'thumbnail_url', thumbnail_width: '600', thumbnail_height: '600' }));
   }
   const story = out.ad && out.ad.creative && (out.ad.creative.effective_object_story_id || out.ad.creative.object_story_id);
   if (story) await tryIt('story', () => metaGet(env, story, { fields: 'full_picture,attachments{media_type,media,subattachments}' }));
