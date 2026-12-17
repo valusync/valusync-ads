@@ -370,6 +370,19 @@ function wireToolbar() {
   $('#fSort').onchange = (e) => set('sort', e.target.value);
 }
 
+// ---------- thumbnails, with the Facebook Page picture as the fallback ----------
+function pageId(a) {
+  const p = String((a && a.post_id) || '').split('_')[0];
+  return /^\d{5,}$/.test(p) ? p : (S.data && S.data.default_page) || (detailCache && detailCache.default_page) || null;
+}
+const pagePic = (a) => { const id = pageId(a); return id ? `https://graph.facebook.com/${id}/picture?type=large` : null; };
+function thumbImg(a, src) {
+  const pp = pagePic(a);
+  src = src || a.thumbnail_url;
+  if (src) return `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="${pp ? `this.onerror=null;this.className='pp';this.src='${esc(pp)}'` : 'this.remove()'}">`;
+  return pp ? `<img class="pp" src="${esc(pp)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+}
+
 // ---------- comparison chart (Motion-style) ----------
 const CHART_METRICS = {
   spend: ['Spend', (m) => m.spend, (v) => money(v, undefined, true)],
@@ -388,11 +401,11 @@ const GROUP_NAMES = { angle: 'angles', hook: 'hooks', format: 'formats', campaig
 function chartItems() {
   const ads = visibleAds();
   if (S.groupBy === 'none') {
-    return ads.slice(0, S.chart.n).map((a) => ({ name: a.name, href: `#/ad/${encodeURIComponent(a.id)}`, m: a.m, thumbs: [a.thumbnail_url].filter(Boolean) }));
+    return ads.slice(0, S.chart.n).map((a) => ({ name: a.name, href: `#/ad/${encodeURIComponent(a.id)}`, m: a.m, ads: [a] }));
   }
   return groups(ads).slice(0, S.chart.n).map(([g, list]) => ({
     name: g, m: groupTotals(list), count: list.length,
-    thumbs: list.filter((a) => a.thumbnail_url).slice(0, 4).map((a) => a.thumbnail_url)
+    ads: (list.filter((a) => a.thumbnail_url).length ? list.filter((a) => a.thumbnail_url) : list).slice(0, 4)
   }));
 }
 
@@ -417,8 +430,7 @@ function chartView() {
       const txt = v == null ? '—' : CHART_METRICS[k][2](v);
       return `<div class="bar" style="--h:${h.toFixed(1)}%;--c:${CH_COLORS[i]}" title="${esc(CHART_METRICS[k][0])}: ${esc(txt)}"><span>${esc(txt)}</span></div>`;
     }).join('');
-    const img = (u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`;
-    const th = it.thumbs.length > 1 ? `<div class="cthumb q">${it.thumbs.slice(0, 4).map(img).join('')}</div>` : `<div class="cthumb">${it.thumbs[0] ? img(it.thumbs[0]) : ''}</div>`;
+    const th = it.ads.length > 1 ? `<div class="cthumb q">${it.ads.map((a) => thumbImg(a)).join('')}</div>` : `<div class="cthumb">${thumbImg(it.ads[0])}</div>`;
     const inner = `<div class="cbars" style="--n:${c.metrics.length}">${bars}</div>${th}<div class="clabel" title="${esc(it.name)}">${esc(it.name)}</div>${it.count ? `<div class="csub">${it.count} ad${it.count > 1 ? 's' : ''}</div>` : ''}`;
     return it.href ? `<a class="ccol" href="${it.href}">${inner}</a>` : `<div class="ccol">${inner}</div>`;
   }).join('');
@@ -457,7 +469,7 @@ function card(a) {
   const [sl, sc] = statusLabel(a), m = a.m, v = isVid(a);
   return `<a class="card" href="#/ad/${esc(a.id)}">
     <div class="thumb">
-      ${a.thumbnail_url ? `<img src="${esc(a.thumbnail_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+      ${thumbImg(a)}
       <span class="badge">${formatBadge(a)}</span>
       <span class="status"><i style="background:${sc}"></i>${sl}</span>
       ${v ? `<span class="play">${I.play()}</span>` : ''}
@@ -503,7 +515,7 @@ function tableView() {
       ${COLS.map(([k, l]) => `<th scope="col" data-sort="${k}" class="${S.sort === k ? 'on' : ''}">${l}${S.sort === k ? (k === 'cpa' ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
       <tbody>${list.map((a) => {
         const [sl, sc] = statusLabel(a);
-        return `<tr><td><a class="crow" href="#/ad/${esc(a.id)}">${a.thumbnail_url ? `<img src="${esc(a.thumbnail_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '<span class="ph"></span>'}<span class="mono" style="font-size:12px">${esc(a.name)}</span></a></td>
+        return `<tr><td><a class="crow" href="#/ad/${esc(a.id)}">${thumbImg(a) || '<span class="ph"></span>'}<span class="mono" style="font-size:12px">${esc(a.name)}</span></a></td>
         <td class="st" style="color:${sc}">● ${sl}</td>
         ${COLS.map(([k, , f]) => `<td class="${k === 'roas' ? roasClass(a.m.roas) : ''}" ${k === 'spend' ? 'style="font-weight:600"' : ''}>${f(a.m)}</td>`).join('')}</tr>`;
       }).join('')}</tbody>
@@ -566,7 +578,7 @@ function detailView(id) {
   <div class="detail">
     <div class="player">
       <div class="frame" id="frame">
-        ${ad.image_url || ad.thumbnail_url ? `<img src="${esc(ad.image_url || ad.thumbnail_url)}" alt="" referrerpolicy="no-referrer">` : ''}
+        ${thumbImg(ad, ad.image_url || ad.thumbnail_url)}
         <span class="badge">${formatBadge(ad)}</span>
         ${v ? `<button class="bigplay" id="playBtn" aria-label="Play video">${I.play(28)}</button>` : ''}
       </div>

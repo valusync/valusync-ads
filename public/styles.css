@@ -446,3 +446,9 @@ a.ccol:hover { background: #F7F8FB; }
   .ccol { flex-basis: 82px; min-width: 82px; }
   .ch-right .fsel { display: none; }
 }
+
+/* Facebook Page picture shown when an ad has no thumbnail */
+.thumb img.pp { width: 38%; height: auto; aspect-ratio: 1; border-radius: 99px; object-fit: cover; box-shadow: 0 0 0 4px #fff, 0 6px 18px rgba(15,17,21,.15); }
+.t .crow img.pp { border-radius: 99px; width: 36px; height: 36px; }
+.cthumb img.pp { border-radius: 0; }
+.player .frame img.pp { width: 34%; height: auto; aspect-ratio: 1; border-radius: 99px; object-fit: cover; background: none; box-shadow: 0 0 0 5px #fff; }
