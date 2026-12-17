@@ -463,6 +463,13 @@ function detailView(id) {
       <div class="panel">
         <div class="row"><h1 class="mono">${esc(ad.name)}</h1><span class="chip" style="color:${sc};font-weight:600">● ${sl}</span></div>
         <div class="muted" style="font-size:13px">${esc(ad.campaign_name || '')} › ${esc(ad.adset_name || '')} · Ad ID ${esc(ad.id)}${ad.created_time ? ' · Created ' + esc(fmtDate(ad.created_time.slice(0, 10))) : ''}</div>
+        <div class="row" style="gap:8px;font-size:13px">
+          <span class="muted">Post ID</span>
+          ${ad.post_id ? `<b class="mono" style="font-size:13px">${esc(ad.post_id)}</b>
+            <button class="btn sm" id="copyPost" style="height:32px">Copy</button>
+            <a class="btn sm" style="height:32px" href="https://www.facebook.com/${esc(ad.post_id)}" target="_blank" rel="noopener">Facebook post ↗</a>` : '<span class="muted">Not loaded yet. Press Sync now.</span>'}
+          ${ad.ig_permalink ? `<a class="btn sm" style="height:32px" href="${esc(ad.ig_permalink)}" target="_blank" rel="noopener">Instagram post ↗</a>` : ''}
+        </div>
         <div class="tags" style="align-items:center">${chips.join('')}
           <form class="addtag" id="tagForm"><input id="tagIn" placeholder="+ Add tag" aria-label="Add tag" maxlength="60"></form></div>
       </div>
@@ -514,12 +521,18 @@ function wireDetail() {
         $('#frame').innerHTML = `<video src="${esc(r.source)}" controls autoplay playsinline poster="${esc(detailCache.ad.image_url || '')}"></video>`;
         $('#playerLinks').innerHTML = `<a class="btn sm" href="${esc(r.source)}" target="_blank" rel="noopener">Download video ↗</a>`;
       } else {
-        await showPreview('INSTAGRAM_REELS');
+        await showPreview('MOBILE_FEED_STANDARD');
       }
     } catch (e) { pb.disabled = false; $('#playerLinks').innerHTML = `<span class="note err">${esc(e.message)}</span>`; }
   };
   const pvb = $('#previewBtn');
   if (pvb) pvb.onclick = () => showPreview('MOBILE_FEED_STANDARD');
+  const cp = $('#copyPost');
+  if (cp) cp.onclick = async () => {
+    try { await navigator.clipboard.writeText(detailCache.ad.post_id); cp.textContent = 'Copied'; }
+    catch { cp.textContent = 'Select and copy'; }
+    setTimeout(() => { cp.textContent = 'Copy'; }, 1500);
+  };
   const tf = $('#tagForm');
   if (tf) tf.onsubmit = async (e) => {
     e.preventDefault();
