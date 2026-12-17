@@ -430,7 +430,7 @@ function detailView(id) {
   const amLink = `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${actNum}&selected_ad_ids=${ad.id}`;
   const rg = rangeFor(S.preset);
   const imp = +totals?.impressions || 0;
-  const ret = [['3 sec', totals?.video_3s], ['25%', totals?.p25], ['50%', totals?.p50], ['75%', totals?.p75], ['100%', totals?.p100]].map(([l, x]) => [l, div(+x || 0, imp)]);
+  const ret = [['25%', totals?.p25], ['50%', totals?.p50], ['75%', totals?.p75], ['100%', totals?.p100]].map(([l, x]) => [l, div(+x || 0, imp)]);
   const maxSpend = Math.max(1, ...days.map((d) => +d.spend || 0));
   const mb = (l, val, cls = '') => `<div class="mbox"><div class="l">${l}</div><div class="v ${cls}">${val}</div></div>`;
   const chips = [];
@@ -454,9 +454,10 @@ function detailView(id) {
         ${v ? `<button class="bigplay" id="playBtn" aria-label="Play video">${I.play(28)}</button>` : ''}
       </div>
       <div class="row" id="playerLinks">
+        ${!v ? `<button class="btn sm" id="previewBtn">See ad preview</button>` : ''}
         ${!v && (ad.image_url || ad.thumbnail_url) ? `<a class="btn sm" href="${esc(ad.image_url || ad.thumbnail_url)}" target="_blank" rel="noopener">Open full image ↗</a>` : ''}
       </div>
-      <div class="foot">${v ? 'Plays the original file from Meta, full length.' : 'Carousels and flexible ads show their first card; open the preview for all cards.'}</div>
+      <div class="foot">${v ? 'Plays the video as Meta shows it in the ad. Switch placements below the player.' : 'Carousels and flexible ads show their first card here; the ad preview shows every card.'}</div>
     </div>
     <div class="info">
       <div class="panel">
@@ -472,8 +473,9 @@ function detailView(id) {
         ${mb('Hold rate', pct(m.hold))}${mb('ThruPlays', v ? num(m.thruplays) : '—')}${mb('3-sec plays', v ? num(m.video3s) : '—')}
       </div>
       <div class="row" style="align-items:stretch;gap:16px">
-        ${v ? `<div class="panel" style="flex:1 1 280px"><h2>Video drop-off</h2><div class="muted" style="font-size:12px">Share of impressions still watching</div>
-          <div class="bars">${ret.map(([l, r]) => `<div class="r"><span>${l}</span><div class="track"><div class="fill" style="width:${Math.min(100, (r || 0) * 100).toFixed(1)}%"></div></div><span>${pct(r)}</span></div>`).join('')}</div></div>` : ''}
+        ${v ? `<div class="panel" style="flex:1 1 280px"><h2>Video drop-off</h2><div class="muted" style="font-size:12px">Share of impressions that watched to each point of the video</div>
+          <div class="bars">${ret.map(([l, r]) => `<div class="r"><span>${l}</span><div class="track"><div class="fill" style="width:${Math.min(100, (r || 0) * 100).toFixed(1)}%"></div></div><span>${pct(r)}</span></div>`).join('')}</div>
+          <div class="muted" style="font-size:12px;line-height:1.5">Hook rate (3-sec plays) is ${pct(m.hook)}. On videos shorter than about 12 seconds, the 25% point comes before 3 seconds, so it can be higher than the hook rate.</div></div>` : ''}
         <div class="panel" style="flex:1 1 300px;min-width:0"><h2>Daily spend and ROAS</h2><div class="muted" style="font-size:12px">Bars = spend · labels = ROAS · hover for details</div>
           ${days.length ? `<div class="daily">${days.map((d) => { const dm = metrics(d); return `<div class="c" title="${esc(fmtDate(d.date))}: ${esc(money(dm.spend))} spend, ${esc(ratio(dm.roas))} ROAS"><span style="font-weight:600">${days.length <= 14 ? ratio(dm.roas).replace('—', '') : ''}</span><div class="b" style="height:${Math.max(2, (dm.spend / maxSpend) * 110)}px"></div><span class="muted">${days.length <= 31 ? d.date.slice(8) : ''}</span></div>`; }).join('')}</div>` : '<div class="muted">No delivery in this range.</div>'}
         </div>
@@ -490,19 +492,34 @@ function detailView(id) {
 }
 function wireDetail() {
   const pb = $('#playBtn');
+  const showPreview = async (fmt) => {
+    const box = $('#playerLinks');
+    box.innerHTML = '<span class="muted" style="font-size:12px">Loading Meta preview…</span>';
+    const r = await api(`/api/preview/${encodeURIComponent(detailCache.ad.id)}?format=${fmt}`);
+    const tabs = [['MOBILE_FEED_STANDARD', 'Facebook feed'], ['INSTAGRAM_STANDARD', 'Instagram feed'], ['INSTAGRAM_REELS', 'Instagram Reels'], ['INSTAGRAM_STORY', 'Stories']]
+      .map(([k, l]) => `<button class="btn sm" data-pv="${k}" style="${k === fmt ? 'background:var(--ink);color:#fff' : ''}">${l}</button>`).join('');
+    if (r.src) {
+      $('#frame').innerHTML = `<iframe src="${esc(r.src)}" title="Ad preview" style="width:100%;height:100%;border:0;background:#fff" scrolling="yes" allow="autoplay; encrypted-media"></iframe>`;
+      box.innerHTML = tabs;
+    } else {
+      box.innerHTML = `${tabs}<span class="note err" style="font-size:12px">${esc(r.error || 'No preview for this placement')}. Try another placement or "Open in Ads Manager".</span>`;
+    }
+    document.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => showPreview(b.dataset.pv));
+  };
   if (pb) pb.onclick = async () => {
     pb.disabled = true;
     try {
-      const r = await api(`/api/video/${encodeURIComponent(detailCache.ad.video_id)}`);
+      const r = detailCache.ad.video_id ? await api(`/api/video/${encodeURIComponent(detailCache.ad.video_id)}`) : {};
       if (r.source) {
         $('#frame').innerHTML = `<video src="${esc(r.source)}" controls autoplay playsinline poster="${esc(detailCache.ad.image_url || '')}"></video>`;
         $('#playerLinks').innerHTML = `<a class="btn sm" href="${esc(r.source)}" target="_blank" rel="noopener">Download video ↗</a>`;
       } else {
-        pb.disabled = false;
-        $('#playerLinks').innerHTML = `<span class="note err" style="font-size:12px">Meta didn't return a playable file${r.error ? ' (' + esc(r.error) + ')' : ''}. Use "Preview" or "Open in Ads Manager". Assigning the brand's Facebook Page to the system user usually fixes this.</span>`;
+        await showPreview('INSTAGRAM_REELS');
       }
     } catch (e) { pb.disabled = false; $('#playerLinks').innerHTML = `<span class="note err">${esc(e.message)}</span>`; }
   };
+  const pvb = $('#previewBtn');
+  if (pvb) pvb.onclick = () => showPreview('MOBILE_FEED_STANDARD');
   const tf = $('#tagForm');
   if (tf) tf.onsubmit = async (e) => {
     e.preventDefault();
