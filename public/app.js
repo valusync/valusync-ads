@@ -13,6 +13,7 @@ const S = {
   groupBy: store.get('groupBy', 'none'), sort: store.get('sort', 'spend'), q: '',
   data: null, loading: false, syncing: false, syncMsg: null, dpOpen: false
 };
+S.chart = { on: true, metrics: ['spend', 'roas'], n: 8, ...store.get('chart', {}) };
 const can = (sec) => !!S.user && (S.user.admin || (sec === 'settings' ? ['team', 'accounts'].some((x) => (S.user.sections || []).includes(x)) : (S.user.sections || []).includes(sec)));
 
 // ---------- numbers ----------
@@ -369,6 +370,74 @@ function wireToolbar() {
   $('#fSort').onchange = (e) => set('sort', e.target.value);
 }
 
+// ---------- comparison chart (Motion-style) ----------
+const CHART_METRICS = {
+  spend: ['Spend', (m) => m.spend, (v) => money(v, undefined, true)],
+  revenue: ['Revenue', (m) => m.revenue, (v) => money(v, undefined, true)],
+  roas: ['ROAS', (m) => m.roas, (v) => ratio(v)],
+  purchases: ['Purchases', (m) => m.purchases, (v) => num(v)],
+  cpa: ['CPA', (m) => m.cpa, (v) => money(v, undefined, true)],
+  ctr: ['CTR (link)', (m) => m.ctr, (v) => pct(v, 2)],
+  hook: ['Hook rate', (m) => m.hook, (v) => pct(v)],
+  hold: ['Hold rate', (m) => m.hold, (v) => pct(v)],
+  cpm: ['CPM', (m) => m.cpm, (v) => money(v, undefined, true)]
+};
+const CH_COLORS = ['#6A4CF0', '#D46BC5', '#13A08F'];
+const GROUP_NAMES = { angle: 'angles', hook: 'hooks', format: 'formats', campaign: 'campaigns' };
+
+function chartItems() {
+  const ads = visibleAds();
+  if (S.groupBy === 'none') {
+    return ads.slice(0, S.chart.n).map((a) => ({ name: a.name, href: `#/ad/${encodeURIComponent(a.id)}`, m: a.m, thumbs: [a.thumbnail_url].filter(Boolean) }));
+  }
+  return groups(ads).slice(0, S.chart.n).map(([g, list]) => ({
+    name: g, m: groupTotals(list), count: list.length,
+    thumbs: list.filter((a) => a.thumbnail_url).slice(0, 4).map((a) => a.thumbnail_url)
+  }));
+}
+
+function chartView() {
+  const c = S.chart;
+  const avail = Object.entries(CHART_METRICS).filter(([k]) => !c.metrics.includes(k));
+  const head = `<div class="ch-head">
+    <div class="ch-metrics">${c.metrics.map((k, i) => `<span class="mchip"><i style="background:${CH_COLORS[i]}">${i + 1}</i>${esc(CHART_METRICS[k][0])}<button data-chrm="${k}" aria-label="Remove ${esc(CHART_METRICS[k][0])}">×</button></span>`).join('')}
+      ${c.on && c.metrics.length < 3 ? `<label class="addm"><span>+ Add metric</span><select id="chAdd" aria-label="Add metric"><option value=""></option>${avail.map(([k, [l]]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>` : ''}</div>
+    <div class="ch-right">${c.on ? `<label class="fsel"><span>Show</span><select id="chN">${[5, 8, 12, 20].map((n) => `<option value="${n}" ${n === c.n ? 'selected' : ''}>Top ${n}</option>`).join('')}</select></label>` : ''}
+      <button class="btn sm" id="chToggle" aria-expanded="${c.on}">${c.on ? 'Hide chart' : 'Show chart'}</button></div>
+  </div>`;
+  if (!c.on) return `<section class="panel chart off" aria-label="Comparison chart">${head}</section>`;
+  const items = chartItems();
+  if (!items.length || !c.metrics.length) return `<section class="panel chart">${head}<div class="muted" style="font-size:13px">${c.metrics.length ? 'Nothing to chart with these filters.' : 'Add a metric to see the chart.'}</div></section>`;
+  const val = (k, it) => { const v = CHART_METRICS[k][1](it.m); return v != null && isFinite(v) ? v : null; };
+  const maxes = c.metrics.map((k) => Math.max(0, ...items.map((it) => val(k, it) || 0)));
+  const cols = items.map((it) => {
+    const bars = c.metrics.map((k, i) => {
+      const v = val(k, it);
+      const h = v != null && maxes[i] ? Math.max(1.5, (v / maxes[i]) * 100) : 0;
+      const txt = v == null ? '—' : CHART_METRICS[k][2](v);
+      return `<div class="bar" style="--h:${h.toFixed(1)}%;--c:${CH_COLORS[i]}" title="${esc(CHART_METRICS[k][0])}: ${esc(txt)}"><span>${esc(txt)}</span></div>`;
+    }).join('');
+    const img = (u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`;
+    const th = it.thumbs.length > 1 ? `<div class="cthumb q">${it.thumbs.slice(0, 4).map(img).join('')}</div>` : `<div class="cthumb">${it.thumbs[0] ? img(it.thumbs[0]) : ''}</div>`;
+    const inner = `<div class="cbars" style="--n:${c.metrics.length}">${bars}</div>${th}<div class="clabel" title="${esc(it.name)}">${esc(it.name)}</div>${it.count ? `<div class="csub">${it.count} ad${it.count > 1 ? 's' : ''}</div>` : ''}`;
+    return it.href ? `<a class="ccol" href="${it.href}">${inner}</a>` : `<div class="ccol">${inner}</div>`;
+  }).join('');
+  const what = S.groupBy === 'none' ? `Top ${items.length} creatives, sorted by ${SORTS[S.sort] || 'spend'}` : `Top ${items.length} ${GROUP_NAMES[S.groupBy] || 'groups'} by spend`;
+  return `<section class="panel chart" aria-label="Comparison chart">${head}
+    <div class="ch-title">${esc(what)} · follows the filters below. Each metric has its own scale.</div>
+    <div class="ch-plot"><div class="ch-cols">${cols}</div></div></section>`;
+}
+
+function wireChart() {
+  const save = () => { store.set('chart', S.chart); render(); };
+  document.querySelectorAll('[data-chrm]').forEach((b) => b.onclick = () => { S.chart.metrics = S.chart.metrics.filter((k) => k !== b.dataset.chrm); save(); });
+  const add = $('#chAdd');
+  if (add) add.onchange = () => { if (add.value && !S.chart.metrics.includes(add.value)) { S.chart.metrics.push(add.value); save(); } };
+  const n = $('#chN');
+  if (n) n.onchange = () => { S.chart.n = Number(n.value); save(); };
+  $('#chToggle').onclick = () => { S.chart.on = !S.chart.on; save(); };
+}
+
 // ---------- grid ----------
 function formatBadge(a) {
   const f = (a.format || 'other').toUpperCase();
@@ -670,13 +739,13 @@ function render() {
   else {
     store.set('lastList', r.view);
     if (!S.data && !S.loading) { load(); return; }
-    body = !S.data ? '<div class="empty">Loading…</div>' : `${kpis()}${toolbar(r.view)}${r.view === 'table' ? tableView() : gridView()}
+    body = !S.data ? '<div class="empty">Loading…</div>' : `${kpis()}${(S.data.ads || []).length ? chartView() : ''}${toolbar(r.view)}${r.view === 'table' ? tableView() : gridView()}
       <div class="foot">Hook rate = 3-sec video plays ÷ impressions. Hold rate = ThruPlays (15-sec, or the full video if shorter) ÷ impressions. Data from Meta, last synced ${acct().last_synced_at ? esc(new Date(acct().last_synced_at).toLocaleString()) : 'never'}.</div>`;
   }
   main.innerHTML = topBar() + body;
   wireTopBar();
   if (r.view === 'ad') wireDetail();
-  else if (S.data) { wireToolbar(); if (r.view === 'table') wireTable(); }
+  else if (S.data) { wireToolbar(); if ($('.chart')) wireChart(); if (r.view === 'table') wireTable(); }
 }
 
 async function loadAccounts() {

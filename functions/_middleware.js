@@ -5,7 +5,7 @@ import { readSession } from '../lib/auth.js';
 import { resolveUser, guardFor, allowedBy } from '../lib/access.js';
 import { json } from '../lib/http.js';
 
-const PUBLIC = ['/login', '/login.html', '/pending.html', '/styles.css', '/favicon.svg', '/api/auth/login', '/api/auth/callback', '/api/cron'];
+const PUBLIC = ['/login', '/login.html', '/pending.html', '/styles.css', '/favicon.png', '/apple-touch-icon.png', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/logo-white.png', '/logo-black.png', '/logo-white-stacked.png', '/api/auth/login', '/api/auth/callback', '/api/cron'];
 // Pages a signed-in person who is still waiting for approval may open.
 const PENDING_OK = ['/api/me', '/api/auth/logout'];
 let seeded = false;

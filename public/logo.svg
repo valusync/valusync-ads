@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="114" height="28" viewBox="0 0 114 28" role="img" aria-label="ValuSync">
-  <!-- Placeholder mark: replace this file with the real ValuSync logo (same name, logo.svg). -->
-  <rect x="0" y="2" width="24" height="24" rx="6" fill="#3B66F5"/>
-  <path d="M6.5 8.5 L12 19.5 L17.5 8.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="32" y="20" font-family="Inter, system-ui, sans-serif" font-size="17" font-weight="700" fill="#FFFFFF" letter-spacing="-0.2">ValuSync</text>
-</svg>
