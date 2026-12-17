@@ -247,10 +247,11 @@ function editorView() {
         <div class="sub">${esc(R.snapshot.account.name || '')} · ${esc(fmtRange(R.since, R.until))} · numbers as of ${esc(fmtWhen(R.snapshot.built_at))} · <span id="saveState">${R.status === 'ready' ? 'Ready' : 'Draft'}</span></div></div>
       <div class="tb-right rep-actions">
         <button class="btn sm" id="refresh" title="Pull the latest numbers for these dates">Refresh numbers</button>
-        <div class="dropdown"><button class="btn sm" id="expBtn" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
+        <div class="dropdown"><button class="btn sm" id="expBtn" aria-haspopup="menu" aria-expanded="false">Export &amp; more ▾</button>
           <div class="menu" id="expMenu" role="menu" hidden>
             <button role="menuitem" data-exp="pptx">PowerPoint (.pptx)<span>Opens in Google Slides and Keynote too</span></button>
             <button role="menuitem" data-exp="pdf">PDF<span>Choose "Save as PDF" in the print window</span></button>
+            <button role="menuitem" data-exp="delete" style="color:var(--bad)">Delete report<span>Removes it for everyone</span></button>
           </div></div>
         <button class="btn sm" id="ready">${R.status === 'ready' ? 'Back to draft' : 'Mark ready'}</button>
         <button class="btn sm dark" id="present">▶ Present</button>
@@ -318,7 +319,14 @@ function wireEditor() {
   const eb = $('#expBtn'), em = $('#expMenu');
   eb.onclick = (e) => { e.stopPropagation(); em.hidden = !em.hidden; eb.setAttribute('aria-expanded', String(!em.hidden)); };
   document.addEventListener('click', () => { if (em && !em.hidden) { em.hidden = true; eb.setAttribute('aria-expanded', 'false'); } }, { once: true });
-  $$('[data-exp]').forEach((b) => b.onclick = () => { em.hidden = true; b.dataset.exp === 'pdf' ? exportPdf() : exportPptx(); });
+  $$('[data-exp]').forEach((b) => b.onclick = async () => {
+    em.hidden = true;
+    if (b.dataset.exp === 'pdf') return exportPdf();
+    if (b.dataset.exp === 'pptx') return exportPptx();
+    if (!confirm(`Delete "${R.title}"? This can't be undone.`)) return;
+    try { await api(`/api/reports/${R.id}`, { method: 'POST', body: JSON.stringify({ delete: true }) }); R = null; toast('Report deleted'); location.hash = '#/reports'; }
+    catch (err) { toast(err.message, true); }
+  });
 }
 
 // ---------- present mode ----------
