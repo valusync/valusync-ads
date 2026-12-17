@@ -5,6 +5,7 @@ import { $, esc, store, api } from './ui.js';
 import * as Team from './team.js';
 import * as Launcher from './launcher.js';
 import * as Rules from './rules.js';
+import * as Reports from './reports.js';
 
 const S = {
   user: null, accounts: [], account: store.get('account', null),
@@ -131,7 +132,7 @@ const I = {
 };
 
 // ---------- routing ----------
-const PAGES = { launch: 'launcher', history: 'history', templates: 'templates', rules: 'rules', actions: 'actions', settings: 'settings' };
+const PAGES = { reports: 'reports', launch: 'launcher', history: 'history', templates: 'templates', rules: 'rules', actions: 'actions', settings: 'settings' };
 function route() {
   const full = location.hash.replace(/^#\/?/, '');
   const [h, qs] = full.split('?');
@@ -139,12 +140,13 @@ function route() {
   if (h.startsWith('ad/')) return { view: 'ad', id: h.slice(3), query };
   if (h === 'table') return { view: 'table', query };
   if (h === 'team' || h === 'accounts') return { view: 'settings', tab: h, query };
+  if (h.startsWith('reports/')) return { view: 'reports', id: h.split('/')[1], query };
   if (h.startsWith('settings')) return { view: 'settings', tab: h.split('/')[1] || '', query };
   if (PAGES[h]) return { view: h, query };
   return { view: 'grid', query };
 }
 function firstAllowed() {
-  const order = [['grid', 'creatives'], ['actions', 'actions'], ['launch', 'launcher'], ['history', 'history'], ['rules', 'rules'], ['templates', 'templates'], ['settings', 'settings']];
+  const order = [['grid', 'creatives'], ['reports', 'reports'], ['actions', 'actions'], ['launch', 'launcher'], ['history', 'history'], ['rules', 'rules'], ['templates', 'templates'], ['settings', 'settings']];
   const hit = order.find(([, sec]) => can(sec));
   return hit ? hit[0] : null;
 }
@@ -158,11 +160,12 @@ const NI = {
   scale: '<path d="M12 4v16M5 8h14M7 8l-3 6a3 3 0 0 0 6 0zM17 8l-3 6a3 3 0 0 0 6 0z"/>',
   bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-  chev: '<path d="m9 6 6 6-6 6"/>'
+  chev: '<path d="m9 6 6 6-6 6"/>',
+  deck: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8M7 12l3-3 2 2 4-4"/>'
 };
 const ni = (k) => `<svg class="ni" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NI[k]}</svg>`;
 const BUYING = [['actions', 'actions', 'Action list', 'list'], ['launch', 'launcher', 'Bulk launcher', 'rocket'], ['history', 'history', 'Launch history', 'clock'], ['templates', 'templates', 'Templates', 'copy'], ['rules', 'rules', 'Rules &amp; KPIs', 'scale']];
-const TITLES = { grid: 'Creative analytics', table: 'Creative analytics', ad: 'Creative', actions: 'Action list', launch: 'Bulk launcher', history: 'Launch history', templates: 'Templates', rules: 'Rules & KPIs', settings: 'Settings' };
+const TITLES = { reports: 'Reports', grid: 'Creative analytics', table: 'Creative analytics', ad: 'Creative', actions: 'Action list', launch: 'Bulk launcher', history: 'Launch history', templates: 'Templates', rules: 'Rules & KPIs', settings: 'Settings' };
 
 function renderNav() {
   const r = route();
@@ -173,6 +176,7 @@ function renderNav() {
   const open = inBuying || store.get('navBuying', true);
   $('#nav').innerHTML = `
     ${can('creatives') ? `<a href="#/grid" class="${on('grid')}">${ni('chart')}<span>Creative analytics</span></a>` : ''}
+    ${can('reports') ? `<a href="#/reports" class="${on('reports')}">${ni('deck')}<span>Reports</span></a>` : ''}
     ${buying.length ? `<button class="navgroup ${open ? 'open' : ''}" id="grpBuying" aria-expanded="${open}">${ni('bolt')}<span>Media buying</span>${ni('chev')}</button>
       <div class="navsub" ${open ? '' : 'hidden'}>${buying.map(([v, , label, icon]) => `<a href="#/${v}" class="${on(v)}">${ni(icon)}<span>${label}</span></a>`).join('')}</div>` : ''}
     <div class="navspace"></div>
@@ -716,9 +720,9 @@ function wireAccounts() {
 const ctx = {
   get S() { return S; }, can,
   setAccount(id) { S.account = id; store.set('account', id); S.data = null; },
-  reload: () => render(), loadAccounts: () => loadAccounts(), route
+  reload: () => render(), loadAccounts: () => loadAccounts(), route, nameTags
 };
-const MODULES = { launch: Launcher, history: Launcher, templates: Launcher, rules: Rules, actions: Rules };
+const MODULES = { reports: Reports, launch: Launcher, history: Launcher, templates: Launcher, rules: Rules, actions: Rules };
 
 function settingsView(main, r) {
   const tabs = [['accounts', 'Ad accounts'], ['team', 'Team & access']].filter(([k]) => can(k));
